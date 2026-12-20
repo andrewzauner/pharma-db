@@ -346,6 +346,16 @@
         <svg id="chart-pb-biosim" viewBox="0 0 560 240" preserveAspectRatio="xMinYMin meet"></svg>
       </div>
       <div class="card chart-card">
+        <h3>Exclusivity cliff</h3>
+        <span class="card-sub">Orphan, reference-product, and first-interchangeable exclusivities, by end year</span>
+        <svg id="chart-pb-exclusivity" viewBox="0 0 560 220" preserveAspectRatio="xMinYMin meet"></svg>
+        <div class="legend-row">
+          <span class="legend-item"><span class="legend-swatch critical"></span>≤ 1 year out</span>
+          <span class="legend-item"><span class="legend-swatch warning"></span>1–3 years out</span>
+          <span class="legend-item"><span class="legend-swatch accent"></span>3+ years out</span>
+        </div>
+      </div>
+      <div class="card chart-card">
         <h3>Licensure by year</h3>
         <span class="card-sub">BLA approvals in scope, by year</span>
         <svg id="chart-pb-licensure" viewBox="0 0 560 220" preserveAspectRatio="xMinYMin meet"></svg>
@@ -376,6 +386,7 @@
               <th>BLA no.</th>
               <th>Kind</th>
               <th>Reference product</th>
+              <th><button data-key="_nextExcl">Next exclusivity end <span class="sort-arrow">▲</span></button></th>
             </tr>
           </thead>
           <tbody id="pb-tbody"></tbody>
@@ -840,17 +851,25 @@
   // =================================================================
   // PURPLE BOOK
   // =================================================================
-  var pb = { products: [], biosim: [], filtered: [], sortKey: null, sortDir: 1, page: 1, pageSize: 50 };
+  var pb = { products: [], biosim: [], exclByBla: {}, filtered: [], sortKey: null, sortDir: 1, page: 1, pageSize: 50 };
 
-  function preparePurpleBook(products, biosim) {
+  function preparePurpleBook(products, biosim, excl) {
     var bioBrandSet = new Set(biosim.map(function (b) { return b.BiosimilarProprietaryName; }));
+    var exclByBla = {};
+    excl.forEach(function (x) {
+      var d = parseDate(x.ExclusivityEndDate);
+      if (!d) return;
+      (exclByBla[x.BLANumber] = exclByBla[x.BLANumber] || []).push(d);
+    });
     products.forEach(function (p) {
       p._kind = bioBrandSet.has(p.ProprietaryName) ? "bio" : "ref";
       p._searchBlob = (p.ProperName + " " + p.ProprietaryName + " " + p.Applicant).toLowerCase();
       p._approval = parseDate(p.BLAApprovalDate);
+      p._nextExcl = nearestFuture(exclByBla[p.BLANumber] || []);
     });
     pb.products = products;
     pb.biosim = biosim;
+    pb.exclByBla = exclByBla;
   }
 
   function getPbFilters() {
@@ -878,11 +897,16 @@
     var interchangeable = pb.biosim.filter(function (b) {
       return brandSet.has(b.BiosimilarProprietaryName) && b.InterchangeabilityFlag === "Y";
     }).length;
+    var exclDates = [];
+    var blaSet = new Set(rows.map(function (r) { return r.BLANumber; }));
+    blaSet.forEach(function (bla) { (pb.exclByBla[bla] || []).forEach(function (d) { exclDates.push(d); }); });
+    var expiringSoon = exclDates.filter(function (d) { return yearsFromToday(d) <= 1; }).length;
     renderKpiRow(byId("pb-kpis"), [
       { label: "Products in scope", value: fmtInt(rows.length) },
       { label: "Reference products", value: fmtInt(refCount) },
       { label: "Biosimilars", value: fmtInt(bioCount), dot: "accent" },
-      { label: "Interchangeable", value: fmtInt(interchangeable) }
+      { label: "Interchangeable", value: fmtInt(interchangeable) },
+      { label: "Exclusivities expiring ≤ 1 yr", value: fmtInt(expiringSoon), dot: "critical" }
     ]);
   }
 
@@ -898,6 +922,11 @@
 
     var years = pb.filtered.map(function (r) { return r._approval; }).filter(Boolean);
     renderTimelineChart(byId("chart-pb-licensure"), bucketByYear(years), { unit: " BLAs" });
+
+    var exclDates = [];
+    var blaSet = new Set(pb.filtered.map(function (r) { return r.BLANumber; }));
+    blaSet.forEach(function (bla) { (pb.exclByBla[bla] || []).forEach(function (d) { exclDates.push(d); }); });
+    renderTimelineChart(byId("chart-pb-exclusivity"), bucketByYear(exclDates), { unit: " exclusivities" });
   }
 
   function renderPbTable() {
@@ -911,7 +940,7 @@
     clearEl(tbody);
     if (!pageRows.length) {
       var tr = document.createElement("tr"); var td = document.createElement("td");
-      td.colSpan = 8; td.className = "empty-state"; td.textContent = "No products match these filters.";
+      td.colSpan = 9; td.className = "empty-state"; td.textContent = "No products match these filters.";
       tr.appendChild(td); tbody.appendChild(tr);
     }
     pageRows.forEach(function (p) {
@@ -924,6 +953,7 @@
       addCell(tr, p.BLANumber, "num");
       addChipCell(tr, p._kind === "bio" ? "Biosimilar" : "Reference", p._kind === "bio" ? "accent" : "neutral");
       addCell(tr, p._kind === "bio" ? (lookupReference(p.ProprietaryName) || "—") : "—");
+      addCell(tr, null, null, expiryChip(p._nextExcl));
       tbody.appendChild(tr);
     });
 
@@ -1006,10 +1036,11 @@
     loadCsv("data/ob_patents.csv"),
     loadCsv("data/ob_exclusivity.csv"),
     loadCsv("data/pb_products.csv"),
-    loadCsv("data/pb_biosimilars.csv")
+    loadCsv("data/pb_biosimilars.csv"),
+    loadCsv("data/pb_exclusivity.csv")
   ]).then(function (results) {
     prepareOrangeBook(results[0], results[1], results[2]);
-    preparePurpleBook(results[3], results[4]);
+    preparePurpleBook(results[3], results[4], results[5]);
     populateObFilterOptions();
     applyObFilters();
     applyPbFilters();

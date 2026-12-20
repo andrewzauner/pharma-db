@@ -69,15 +69,21 @@ def build_purple_book():
     ]].copy()
     bio = bio[bio["ReferenceProductName"].notna()]
 
+    excl = _read("pb_fact_exclusivity.csv")[[
+        "BLANumber", "ExclusivityType", "ExclusivityEndDate",
+    ]].copy()
+    excl = excl[excl["ExclusivityEndDate"].notna()]
+
     prod.to_csv(os.path.join(OUT_DIR, "pb_products.csv"), index=False)
     bio.to_csv(os.path.join(OUT_DIR, "pb_biosimilars.csv"), index=False)
-    return len(prod), len(bio)
+    excl.to_csv(os.path.join(OUT_DIR, "pb_exclusivity.csv"), index=False)
+    return len(prod), len(bio), len(excl)
 
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     n_prod, n_pat, n_excl = build_orange_book()
-    n_pb_prod, n_pb_bio = build_purple_book()
+    n_pb_prod, n_pb_bio, n_pb_excl = build_purple_book()
 
     print("=== Frontend Data Export ===")
     print(f"Orange Book products:    {n_prod:,} -> frontend/data/ob_products.csv")
@@ -85,6 +91,7 @@ def main():
     print(f"Orange Book exclusivity: {n_excl:,} -> frontend/data/ob_exclusivity.csv")
     print(f"Purple Book products:    {n_pb_prod:,} -> frontend/data/pb_products.csv")
     print(f"Purple Book biosimilars: {n_pb_bio:,} -> frontend/data/pb_biosimilars.csv")
+    print(f"Purple Book exclusivity: {n_pb_excl:,} -> frontend/data/pb_exclusivity.csv")
 
 
 if __name__ == "__main__":

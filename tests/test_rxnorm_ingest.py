@@ -110,7 +110,7 @@ def test_build_from_names_happy_path(monkeypatch):
     assert len(historical) == 1 and historical.iloc[0]["NDC11"] == "00093031199"
 
 
-def test_build_from_names_total_failure_returns_correctly_shaped_empty_frames(monkeypatch):
+def test_build_from_names_total_failure_returns_correctly_shaped_empty_frames(monkeypatch, tmp_path):
     """
     Regression test: when every name fails to resolve (bad names, or the
     RxNav API unreachable), build_from_names() must still return frames with
@@ -118,6 +118,9 @@ def test_build_from_names_total_failure_returns_correctly_shaped_empty_frames(mo
     downstream .groupby() or column access.
     """
     monkeypatch.setattr(rx, "_get", lambda url, params=None: None)
+    # summarize() writes SUMMARY_OUTPUT as a side effect; redirect it away
+    # from the real data/ directory so running this test doesn't dirty it.
+    monkeypatch.setattr(rx, "SUMMARY_OUTPUT", str(tmp_path / "rxnorm_summary.csv"))
 
     ing_df, prd_df, pack_df = rx.build_from_names(["not-a-real-drug"])
 
